@@ -2501,6 +2501,15 @@ class TestGoldenModelOverrides(_IsolatedPublish):
                     "dsa_decode_backend": "flashmla_kv",
                 },
             )
+            self.assertEqual(
+                _dsa_split_backend_resolution(
+                    _view(arch="Glm5NextForConditionalGeneration")
+                ),
+                {
+                    "dsa_prefill_backend": "flashmla_kv",
+                    "dsa_decode_backend": "flashmla_kv",
+                },
+            )
             # Hopper bf16 -> flashmla_sparse / fa3
             self.assertEqual(
                 _dsa_split_backend_resolution(_view(kv_cache_dtype="bfloat16")),
@@ -2555,11 +2564,45 @@ class TestGoldenModelOverrides(_IsolatedPublish):
             override_platform(is_hip=False),
             patch("torch.cuda.get_device_capability", return_value=(12, 0)),
         ):
+            for arch in ("GlmMoeDsaForCausalLM", "Glm5NextForConditionalGeneration"):
+                with self.subTest(arch=arch):
+                    self.assertEqual(
+                        _dsa_split_backend_resolution(_view(arch=arch)),
+                        {
+                            "dsa_prefill_backend": "flashinfer_sparse_mla",
+                            "dsa_decode_backend": "flashinfer_sparse_mla",
+                        },
+                    )
+                    self.assertEqual(
+                        _dsa_split_backend_resolution(
+                            _view(arch=arch, dsa_prefill_backend="triton_sparse_mla")
+                        ),
+                        {"dsa_decode_backend": "flashinfer_sparse_mla"},
+                    )
+                    self.assertEqual(
+                        _dsa_split_backend_resolution(
+                            _view(
+                                arch=arch,
+                                dsa_prefill_backend="flashinfer_sparse_mla",
+                                dsa_decode_backend="flashinfer_sparse_mla",
+                            )
+                        ),
+                        {},
+                    )
+        with (
+            patch("sglang.srt.configs.model_config.is_deepseek_dsa", return_value=True),
+            override_platform(is_npu=False),
+            override_platform(is_xpu=False),
+            override_platform(is_hip=False),
+            patch("torch.cuda.get_device_capability", return_value=(10, 0)),
+        ):
             self.assertEqual(
-                _dsa_split_backend_resolution(_view(arch="GlmMoeDsaForCausalLM")),
+                _dsa_split_backend_resolution(
+                    _view(arch="Glm5NextForConditionalGeneration")
+                ),
                 {
-                    "dsa_prefill_backend": "flashinfer_sparse_mla",
-                    "dsa_decode_backend": "flashinfer_sparse_mla",
+                    "dsa_prefill_backend": "trtllm",
+                    "dsa_decode_backend": "trtllm",
                 },
             )
         with (

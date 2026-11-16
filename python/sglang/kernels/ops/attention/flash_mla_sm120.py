@@ -29,6 +29,10 @@ _is_hip = is_hip()
 _GLM_DSA_MODEL_ARCHS = (
     "GlmMoeDsaForCausalLM",
     "GlmMoeDsaForCausalLMNextN",
+    # FlashInfer's GLM53_NOPE format consumes native 512+0 queries and
+    # 528-byte KV rows (512 FP8 values + four FP32 block scales).
+    "Glm5NextForConditionalGeneration",
+    "Glm5NextForConditionalGenerationNextN",
 )
 
 # Page layout constants for DSv4-Flash (MODEL1):

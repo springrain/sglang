@@ -3005,6 +3005,7 @@ class KVCacheConfigurator:
         )
 
         slack_gb = pre_model_load_memory * (1 - get_schedule().mem_fraction_static)
+        activation_reserve_gb = 0.0
         # Every prefill batch fits a captured bucket when batches are capped at the
         # request slots; the exemption also needs an explicit Mamba size: a larger
         # rest_memory would otherwise auto-size a bigger physical Mamba pool below.
@@ -3024,13 +3025,13 @@ class KVCacheConfigurator:
             and not capped_full_prefill_role
         ):
             # Mamba state is a fixed pre-capture allocation, so it can't ride the ~0 post-capture slack.
-            slack_gb = max(
-                slack_gb,
+            activation_reserve_gb = (
                 pre_capture_activation_reserve_mb(
                     get_device_memory_capacity(self.device)
                 )
-                / 1024,
+                / 1024
             )
+            slack_gb = max(slack_gb, activation_reserve_gb)
         mm_reservation_gb = mm_runtime_reservation_gb(
             is_multimodal=self.model_config.is_multimodal,
             mm_feature_transport=get_mm().mm_feature_transport,
@@ -3059,10 +3060,8 @@ class KVCacheConfigurator:
             - mm_reservation_gb
             - mxfp4_layerwise_reservation_gb
         )
-        if self.mambaish_config is not None:
-            rest_memory = self._handle_max_mamba_cache(rest_memory)
-
-        # Loaded weights (target + draft) can exceed the static budget
+        # Diagnose an exhausted base budget before the hybrid-state allocator
+        # derives (and publishes) a negative Mamba slot count from it.
         if rest_memory <= 0:
             # Include all extra reservations in the diagnostic.  In
             # particular, the lazy MXFP4 layerwise path reserves raw and
@@ -3076,7 +3075,15 @@ class KVCacheConfigurator:
             suggested_mem_fraction_static = (
                 math.ceil(minimum_mem_fraction_static * 1000) / 1000
             )
-            if suggested_mem_fraction_static <= 1.0:
+            if available_gpu_memory <= reserved_gb + activation_reserve_gb:
+                memory_hint = (
+                    "Free GPU memory does not cover the runtime reservations; "
+                    "raising --mem-fraction-static alone cannot fix this. "
+                    "Reduce GPU-resident weights (KT GPU expert slots/count/ratio "
+                    "or GPU-only layers), disable speculative decoding, or use "
+                    "more GPU memory. "
+                )
+            elif suggested_mem_fraction_static < 1.0:
                 memory_hint = (
                     f"Raise --mem-fraction-static above "
                     f"{suggested_mem_fraction_static:.3f} "
@@ -3084,18 +3091,34 @@ class KVCacheConfigurator:
             else:
                 memory_hint = (
                     "There is not enough GPU memory for the requested static "
-                    "allocations; disable the MXFP4 layerwise threshold or use "
-                    "a GPU with more memory. "
+                    "allocations; reduce GPU-resident weights or use more "
+                    "GPU memory. "
                 )
             raise ValueError(
-                f"Loaded weights leave no GPU memory for the KV cache under "
+                f"Loaded weights leave no GPU memory for the KV/state caches under "
                 f"--mem-fraction-static={get_schedule().mem_fraction_static}. "
+                f"Cache budget before hybrid state allocation: "
+                f"available={available_gpu_memory:.2f} GB, "
+                f"runtime_slack={slack_gb:.2f} GB "
+                f"(activation_reserve_floor={activation_reserve_gb:.2f} GB), "
+                f"multimodal_reservation={mm_reservation_gb:.2f} GB, "
+                f"KT_MXFP4_reservation={mxfp4_layerwise_reservation_gb:.2f} GB, "
+                f"remaining={rest_memory:.2f} GB. "
                 f"{memory_hint}"
                 f"(minimum viable = 1 - (available - reservations)/pre = "
                 f"{minimum_mem_fraction_static:.4f}; extra reservations="
                 f"{reserved_gb:.2f} GB. If using speculative "
                 f"decoding, draft weights are now counted."
             )
+
+        if self.mambaish_config is not None:
+            rest_memory = self._handle_max_mamba_cache(rest_memory)
+            if rest_memory <= 0:
+                raise ValueError(
+                    "Hybrid state cache leaves no GPU memory for the KV cache. "
+                    "Reduce --max-mamba-cache-size, GPU-resident weights, or "
+                    "speculative decoding memory."
+                )
 
         return int(rest_memory * (1 << 30))  # return in bytes
 

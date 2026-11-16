@@ -3290,6 +3290,10 @@ class DeepseekSparseAttnBackend(
             flashinfer_sparse_mla_forward,
         )
 
+        # GLM-5.3's pooled indexer appends up to index_kpool - 1 tail
+        # tokens (2048 + 3 columns). FlashInfer prefill needs whole 64-column
+        # tiles. Preserve the compact per-row lengths and mask the new columns.
+        page_table_1 = self._pad_topk_width_buffered(page_table_1, multiple=64)
         assert self.workspace_buffer is not None
         return flashinfer_sparse_mla_forward(
             q=q_all,
