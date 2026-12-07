@@ -11,6 +11,7 @@ import torch
 
 from sglang.srt.layers.attention import deepseek_v4_backend as dsv4
 from sglang.srt.model_executor.runner import decode_cuda_graph_runner as mod
+from sglang.srt.model_executor.runner.metadata_glue_graph import MetadataGlueGraph
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -49,6 +50,7 @@ class TestHostFreeDraftPrep(CustomTestCase):
     def test_every_other_setup_says_why(self):
         cases = {
             "not the DSpark draft runner": dict(is_dspark_draft=False),
+            "host sequence lengths": dict(needs_cpu_seq_lens=True),
             "trtllm-gen attention": dict(trtllm_attn=True),
             "online c128 MTP": dict(
                 online_c128_mtp=SimpleNamespace(enabled=lambda: True)
@@ -100,68 +102,22 @@ class TestDraftExtendLengths(CustomTestCase):
                 backend._draft_block_extend_lens([6, 6])
 
 
-class TestDraftBlockSeqLensMirror(CustomTestCase):
-    def test_cpu_mirror_avoids_the_device_read(self):
-        backend = _backend()
-        backend.page_size = 64
-        backend._draft_block_extend_lens = lambda lens: "extend-lens"
-        backend.init_forward_metadata_prefill = lambda **kwargs: SimpleNamespace(
-            **kwargs
-        )
-        device_lens = SimpleNamespace(
-            tolist=mock.Mock(side_effect=AssertionError("read the CUDA seq_lens"))
-        )
-        lengths = SimpleNamespace(
-            seq_lens_extended="seq-lens-extended",
-            seq_lens_cpu_extended=[12],
-            extend_seq_lens_cpu=[5],
-            num_tokens=5,
-            extend_start_loc=None,
-        )
-        with mock.patch.object(
-            dsv4, "compute_uniform_extend_lengths", return_value=lengths
-        ) as compute:
-            metadata = backend.init_forward_metadata_dspark_draft_block(
-                max_seq_len=64,
-                req_pool_indices="req-pool",
-                seq_lens=device_lens,
-                seq_lens_cpu=torch.tensor([7], dtype=torch.int64),
-                out_cache_loc=torch.zeros(5, dtype=torch.int64),
-                block_size=5,
-            )
-        self.assertEqual(compute.call_args.kwargs["seq_lens_cpu"], [7])
-        device_lens.tolist.assert_not_called()
-        self.assertEqual(metadata.seq_lens_cpu, [12])
-
-    def test_missing_mirror_inside_capture_is_explicit(self):
-        backend = _backend()
-        device_lens = SimpleNamespace(tolist=mock.Mock())
+class TestGlueCaptureFailure(CustomTestCase):
+    def _run_through_capture(self, glue):
+        backend = mock.Mock(attn_backend_list=None, requires_eager_metadata=False)
         with (
-            mock.patch("torch.cuda.is_available", return_value=True),
-            mock.patch("torch.cuda.is_current_stream_capturing", return_value=True),
-            self.assertRaisesRegex(RuntimeError, "CPU seq_lens mirror"),
+            mock.patch("torch.cuda.Stream"),
+            mock.patch("torch.cuda.CUDAGraph"),
+            mock.patch("torch.cuda.graph", side_effect=RuntimeError("host read")),
         ):
-            backend.init_forward_metadata_dspark_draft_block(
-                max_seq_len=64,
-                req_pool_indices="req-pool",
-                seq_lens=device_lens,
-                seq_lens_cpu=None,
-                out_cache_loc=torch.zeros(5, dtype=torch.int64),
-                block_size=5,
-            )
-        device_lens.tolist.assert_not_called()
+            for _ in range(glue.NUM_WARMUP + 1):
+                glue.run(backend, fb_view=None, key=1)
 
-
-class TestHostSeqLensCapability(CustomTestCase):
-    def test_dspark_draft_reads_host_lengths(self):
-        self.assertTrue(_backend().uses_cpu_seq_lens_out_graph)
-
-    def test_a_gpu_only_draft_backend_does_not(self):
-        from sglang.srt.layers.attention.trtllm_mha_backend import TRTLLMHAAttnBackend
-
-        self.assertFalse(
-            object.__new__(TRTLLMHAAttnBackend).uses_cpu_seq_lens_out_graph
-        )
+    def test_strict_raises(self):
+        glue = MetadataGlueGraph("cpu", strict=True)
+        with self.assertRaisesRegex(RuntimeError, "host read"):
+            self._run_through_capture(glue)
+        self.assertFalse(glue.disabled)
 
 
 def _runner(*, draft=True, backend=None):
@@ -178,15 +134,17 @@ class TestRunnerGluesTheDraft(CustomTestCase):
         step_own = torch.arange(100, 106)
         view = SimpleNamespace(out_cache_loc=step_own)
         runner._draft_metadata_glue = False
-        runner._glue_draft_inputs(view)
+        runner._glue_draft_inputs(view, 6)
         self.assertIs(view.out_cache_loc, step_own)
         runner._draft_metadata_glue = True
-        runner._glue_draft_inputs(view)
+        runner._glue_draft_inputs(view, 6)
         slot = view.out_cache_loc
         self.assertEqual(slot.data_ptr(), runner.buffers.out_cache_loc.data_ptr())
         self.assertEqual(slot.shape, step_own.shape)
+        runner._glue_draft_inputs(view, 8)
+        self.assertEqual(view.out_cache_loc.shape, (8,))
         idle = SimpleNamespace(out_cache_loc=None)
-        runner._glue_draft_inputs(idle)
+        runner._glue_draft_inputs(idle, 0)
         self.assertIsNone(idle.out_cache_loc)
 
 

@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Sequence, Tupl
 import torch
 import torch.distributed as dist
 
-from sglang.srt.arg_groups.overrides import model_config_of
+from sglang.srt.arg_groups.model_override_base import model_config_of
 from sglang.srt.distributed.parallel_state import (
     get_tensor_model_parallel_rank,
     get_tensor_model_parallel_world_size,
@@ -798,7 +798,6 @@ class SharedFullContext:
             self.gpu_method = None
         if self.gpu_method is None:
             self.gpu_method = UnquantizedFusedMoEMethod(
-                self.gpu_layer.use_triton_kernels,
                 self.gpu_layer.use_flashinfer_trtllm_moe,
                 self.gpu_layer.use_deep_gemm,
             )
@@ -6811,7 +6810,7 @@ class KTEPWrapperMethod(FusedMoEMethodBase):
         # 2. Load CPU weights using KT wrapper
         if self.tp_rank == 0 and self.wrapper is not None:
             # Get expert location metadata for CPU expert mapping
-            from sglang.srt.eplb.expert_location_dispatch import (
+            from sglang.srt.eplb.expert_location import (
                 get_global_expert_location_metadata,
             )
 

@@ -27,6 +27,7 @@ class TestKVCacheBudgetDiagnostics(unittest.TestCase):
                 kt_method="FP8", kt_gpu_prefill_token_threshold=2048
             ),
             _handle_max_mamba_cache=Mock(return_value=8.0),
+            _dflash_draft_kv_ring_bytes=Mock(return_value=0),
         )
         overrides = dict(
             get_schedule=lambda: self.schedule,
@@ -43,6 +44,7 @@ class TestKVCacheBudgetDiagnostics(unittest.TestCase):
                 )
             ),
             get_mm=lambda: SimpleNamespace(mm_feature_transport=None),
+            get_memory=lambda: SimpleNamespace(enable_unified_memory=False),
             get_available_gpu_memory=Mock(return_value=11.53),
             get_device_memory_capacity=lambda _: 96 * 1024,
             pre_capture_activation_reserve_mb=lambda _: 10 * 1024,
