@@ -5506,12 +5506,6 @@ def materialize_kt_topk_output(topk_output, layer_idx: int):
 
     if TopKOutputChecker.format_is_bypassed(topk_output):
         return topk_output.to_standard(layer_id=layer_idx)
-    if TopKOutputChecker.format_is_triton_kernels(topk_output):
-        raise ValueError(
-            "KTransformers hybrid experts require explicit standard top-k ids; "
-            "the triton_kernel MoE runner emits only ragged routing metadata. "
-            "Use --moe-runner-backend triton or another standard-topk backend."
-        )
     if TopKOutputChecker.format_is_packed(topk_output):
         raise ValueError(
             "KTransformers hybrid experts require unpacked logical top-k ids; "

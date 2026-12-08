@@ -267,7 +267,7 @@ def test_materialize_kt_topk_output_resolves_bypassed_routing_once(monkeypatch):
     monkeypatch.setattr(topk_mod, "select_experts", fake_select_experts)
     bypassed = topk_mod.BypassedTopKOutput(
         hidden_states=torch.zeros(1, 2),
-        router_logits=torch.zeros(1, 4),
+        raw_router_logits=torch.zeros(1, 4),
         topk_config=topk_mod.TopKConfig(top_k=2),
     )
 
@@ -278,23 +278,16 @@ def test_materialize_kt_topk_output_resolves_bypassed_routing_once(monkeypatch):
     assert kt_ep.materialize_kt_topk_output(expected, layer_idx=7) is expected
 
 
-def test_materialize_kt_topk_output_rejects_triton_kernel_carrier(monkeypatch):
+def test_materialize_kt_topk_output_rejects_packed_routing():
     import sglang.srt.layers.moe.topk as topk_mod
 
-    carrier = object()
-    monkeypatch.setattr(
-        topk_mod.TopKOutputChecker,
-        "format_is_bypassed",
-        staticmethod(lambda value: False),
-    )
-    monkeypatch.setattr(
-        topk_mod.TopKOutputChecker,
-        "format_is_triton_kernels",
-        staticmethod(lambda value: value is carrier),
+    packed = topk_mod.PackedTopKOutput(
+        packed_topk_ids=torch.zeros(1, 2, dtype=torch.int32),
+        router_logits=torch.zeros(1, 4),
     )
 
-    with pytest.raises(ValueError, match="triton_kernel"):
-        kt_ep.materialize_kt_topk_output(carrier, layer_idx=7)
+    with pytest.raises(ValueError, match="packed routed-MoE carrier"):
+        kt_ep.materialize_kt_topk_output(packed, layer_idx=7)
 
 
 def test_weight_loader_without_metadata_uses_kt_compact_mapping(monkeypatch):
