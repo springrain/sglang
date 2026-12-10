@@ -21,6 +21,11 @@ def test_methods_advertise_compact_expert_rows():
     assert fp8_mod.Fp8MoEMethod.supports_kt_compact_expert_rows
 
 
+def test_triton_kernel_runner_backend_predicate():
+    assert MoeRunnerBackend.TRITON_KERNELS.is_triton_kernels()
+    assert not MoeRunnerBackend.TRITON.is_triton_kernels()
+
+
 class _NoSpecialMoeBackend:
     def is_cutlass(self):
         return False

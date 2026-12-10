@@ -201,6 +201,9 @@ class _MoeRunnerBackendPredicates:
     def is_triton(self):
         return self.value == MoeRunnerBackend.TRITON.value
 
+    def is_triton_kernels(self):
+        return self.value == MoeRunnerBackend.TRITON_KERNELS.value
+
     def is_ascend(self):
         return self.value == MoeRunnerBackend.ASCEND.value
 
@@ -272,6 +275,7 @@ class MoeRunnerBackend(_MoeRunnerBackendPredicates, Enum):
     AUTO = "auto"
     DEEP_GEMM = "deep_gemm"
     TRITON = "triton"
+    TRITON_KERNELS = "triton_kernel"
     ASCEND = "ascend"
     FLASHINFER_TRTLLM = "flashinfer_trtllm"
     EXPERIMENTAL_SGL_TRTLLM = "experimental_sgl_trtllm"
