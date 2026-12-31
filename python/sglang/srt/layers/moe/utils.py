@@ -831,12 +831,12 @@ def shared_experts_fusion_reads_quant_config(model_class) -> bool:
 def is_kt_ep_wrapper_disabled() -> bool:
     """Return whether the model under construction is a speculative draft.
 
-    KT CPU experts belong to the target model. Draft construction is already
-    bracketed by ``draft_model_build_scope`` in the current runtime, so reuse
-    that scoped flag instead of maintaining a second global switch.
+    KT CPU experts belong to the target model. The draft role's resolved
+    ``MoeBackends.is_draft`` flag (selected by the runner's ``model_context``)
+    marks it.
     """
 
-    return bool(get_flags().moe.in_speculative_scope)
+    return is_draft_moe_model()
 
 
 def resolve_shared_experts_config(
