@@ -190,7 +190,7 @@ def _dsml(block: str, invoke: str = "invoke", parameter: str = "parameter"):
     )
 
 
-# thinkingmachines/Inkling-Small
+# thinkingmachines/Inkling-Small; inkling2 parses the same format.
 _INKLING = Sample(
     calls=tuple(
         f"<|message_model|>{name}<|content_invoke_tool_json|>"
@@ -352,6 +352,7 @@ SAMPLES = {
         special_tokens=_ARG_TAGS + ("<tool_calls>", "</tool_calls>", "<tool_sep>"),
     ),
     "inkling": _INKLING,
+    "inkling2": _INKLING,
     # Detokenized with spaces_between_special_tokens, the server default.
     "interns1": Sample(
         calls=_json_calls(
@@ -515,6 +516,10 @@ SAMPLES = {
     ),
     "qwen": _HERMES,
     "qwen3_coder": _QWEN3_CODER,
+    # Qwen4-35B-A3B: calls follow each other with no separator.
+    "qwen4": Sample(
+        calls=_QWEN3_CODER.calls, special_tokens=_QWEN3_CODER.special_tokens
+    ),
     "spark25": Sample(calls=_GLM47.calls),
     # stepfun-ai/step3
     "step3": Sample(
@@ -528,6 +533,7 @@ SAMPLES = {
         suffix="\n<｜tool_calls_end｜>",
     ),
     "step3p5": _QWEN3_CODER,
+    "step5": _QWEN3_CODER,
     # arcee-ai/Trinity-Mini
     "trinity": Sample(calls=_HERMES.calls, separator="\n"),
     # XingChen-AGI/Xing4.0-29B-A4B
@@ -538,10 +544,22 @@ SAMPLES = {
         ),
         special_tokens=("<tool_call>", "</tool_call>"),
     ),
+    "zyphra_xml": Sample(
+        calls=_calls(
+            "<zyphra_tool_call>\n<function={name}>\n{args}</function>\n</zyphra_tool_call>",
+            "<parameter={k}>\n{v}\n</parameter>\n",
+        ),
+        separator="\n",
+        special_tokens=("<zyphra_tool_call>", "</zyphra_tool_call>"),
+    ),
 }
+
+# GigaChat4 inherits the GCML tool-call format from GigaChat3.5.
+SAMPLES["gigachat4"] = SAMPLES["gigachat35"]
 
 # Parsers that cannot be driven from a fixed sample, with the reason.
 NOT_COVERED = {
+    "ergo": "Grammar-only detector; CONTROL token IDs are parsed in serving_ergo.py",
     "gigachat3": "the chat template renders only one tool call per message",
     "response_template": (
         "built from a per-model response template; chunking is covered in "
@@ -556,7 +574,6 @@ _SECTION_END_DROPS_CALLS = "section end discards buffered calls"
 # (parser, mode) pairs that fail on main. Remove an entry when its fix lands.
 KNOWN_FAILURES = {
     ("hermes", "both_calls_in_one_chunk"): "`</tool_call>` leaks into content",
-    ("interns1", "one_token_per_chunk"): "drops a split start marker of call 2",
     ("mistral", "one_call_per_chunk"): _LATER_CALLS_TO_CONTENT,
     ("mistral", "both_calls_in_one_chunk"): _LATER_CALLS_TO_CONTENT,
     ("mistral", "one_token_per_chunk"): _LATER_CALLS_TO_CONTENT,
